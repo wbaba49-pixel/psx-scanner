@@ -65,11 +65,27 @@ td+td{{text-align:right;font-weight:600}} .r{{color:#ff7a6b}} .g{{color:#2fbf82}
         f.write(page)
 
 
+FALLBACK = ["OGDC", "PPL", "HUBC", "LUCK", "ENGRO", "HBL", "UBL", "MCB", "MEBL",
+            "FFC", "EFERT", "PSO", "SYS", "TRG", "MARI", "POL", "DGKC", "MLCF",
+            "FCCL", "CHCC", "BAHL", "NBP", "ABL", "AKBL", "FABL", "BAFL", "SNGP",
+            "SSGC", "NESTLE", "PAEL", "NCPL", "ATRL", "NRL", "PIOC", "KOHC",
+            "ISL", "INIL", "GATM", "LOTCHEM", "AICL", "EPCL", "DAWH", "HCAR",
+            "INDU", "PSMC", "AGP", "SEARL", "GHNI", "TGL", "KEL"]
+
+
 def get_symbols():
-    r = requests.get(f"{BASE}/symbols", headers=H, timeout=30)
-    r.raise_for_status()
-    return [s["symbol"] for s in r.json()
-            if not s.get("isETF") and not s.get("isDebt")]
+    """PSX market-watch page se saare symbols nikalta hai."""
+    import re
+    try:
+        r = requests.get(f"{BASE}/market-watch", headers=H, timeout=30)
+        r.raise_for_status()
+        found = sorted(set(re.findall(r"/company/([A-Za-z0-9\-]+)", r.text)))
+        if len(found) >= 50:
+            return [s.upper() for s in found]
+        print(f"Market-watch se sirf {len(found)} symbols mile, fallback list use ho rahi hai.")
+    except Exception as e:
+        print("Market-watch error:", e, "- fallback list use ho rahi hai.")
+    return FALLBACK
 
 
 def get_eod(sym):
