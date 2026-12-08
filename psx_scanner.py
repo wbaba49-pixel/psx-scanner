@@ -39,7 +39,8 @@ def write_page(rows, note=""):
     now = datetime.datetime.utcnow() + datetime.timedelta(hours=5)
     cards = ""
     for r in rows:
-        cards += (f'<div class="c"><h2>{r["symbol"]}</h2>'
+        tag = "Strong signal" if r["strong"] else "Kamzor signal (sirf nazar rakhein)"
+        cards += (f'<div class="c"><h2>{r["symbol"]}</h2><p class="s">{tag}</p>'
                   f'<p class="s">Score {r["score"]} | RSI {r["rsi"]:.0f} | Volume x{r["vol"]:.1f}</p>'
                   f'<table><tr><td>Entry</td><td>{r["price"]:.2f}</td></tr>'
                   f'<tr><td>Stop-loss</td><td class="r">{r["stop"]:.2f}</td></tr>'
@@ -47,7 +48,9 @@ def write_page(rows, note=""):
                   f'<tr><td>Shares</td><td>{r["shares"]}</td></tr>'
                   f'<tr><td>Raqam</td><td>Rs {r["amount"]:,.0f}</td></tr></table></div>')
     if not rows:
-        cards = f'<div class="c"><p>{note or "Aaj koi strong signal nahi."}</p></div>'
+        cards = f'<div class="c"><p>{note}</p></div>'
+    elif note:
+        cards += f'<p class="m">{note}</p>'
     page = f"""<!DOCTYPE html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -141,24 +144,33 @@ def main():
     symbols = get_symbols()
     print(f"{len(symbols)} symbols scan ho rahe hain...")
     results = []
+    fetched = failed = 0
+    last_err = ""
     for i, s in enumerate(symbols, 1):
         try:
             res = analyze(get_eod(s))
+            fetched += 1
             if res:
                 res["symbol"] = s
                 results.append(res)
-        except Exception:
-            pass
+        except Exception as e:
+            failed += 1
+            last_err = f"{s}: {e}"
         if i % 50 == 0:
             print(f"  {i}/{len(symbols)} done")
         time.sleep(0.15)  # server par bojh na parey
 
-    results = [r for r in results if r["score"] >= 5]
     results.sort(key=lambda x: (x["score"], x["vol_ratio"]), reverse=True)
     picks = results[:TOP_N]
+    stats = (f"{len(symbols)} symbols scan hue, {fetched} ka data mila, "
+             f"{len(results)} liquidity filter se guzre, {failed} me error.")
+    print(stats)
+    if last_err:
+        print("Aakhri error:", last_err)
 
     if not picks:
-        msg = "Aaj koi strong signal nahi mila. Cash me rehna bhi faisla hai."
+        msg = ("Koi stock analyze nahi ho saka. " + stats +
+               (" Aakhri error: " + last_err if last_err else ""))
         print(msg)
         write_page([], msg)
         send_telegram("PSX Scanner: " + msg)
@@ -171,10 +183,11 @@ def main():
     for p in picks:
         shares = int(min(risk_amt / (p["price"] - p["stop"]), per_stock / p["price"]))
         rows.append(dict(symbol=p["symbol"], score=p["score"], rsi=p["rsi"],
+                         strong=p["score"] >= 5,
                          vol=p["vol_ratio"], price=p["price"], stop=p["stop"],
                          target=p["target"], shares=shares,
                          amount=shares * p["price"]))
-        lines.append(f"{p['symbol']}  score={p['score']}  RSI={p['rsi']:.0f}  "
+        lines.append(f"{p['symbol']} [{'STRONG' if p['score'] >= 5 else 'kamzor'}]  score={p['score']}  RSI={p['rsi']:.0f}  "
                      f"vol x{p['vol_ratio']:.1f}\n"
                      f"Entry ~{p['price']:.2f} | Stop {p['stop']:.2f} | "
                      f"Target {p['target']:.2f}\n"
@@ -182,7 +195,7 @@ def main():
     lines.append("Sirf technical signal hain. Khabrein bhi dekhein.")
     msg = "\n".join(lines)
     print("\n" + msg)
-    write_page(rows)
+    write_page(rows, stats)
     send_telegram(msg)
 
 
